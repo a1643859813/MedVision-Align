@@ -128,10 +128,56 @@ def test_vlm_infer_json_extractor_handles_fenced_and_raw_json() -> None:
     sys.path.insert(0, str(REPO_ROOT / "scripts"))
     from run_vlm_infer import PROMPT_VARIANTS, extract_json_object
 
-    assert "basic_v0" in PROMPT_VARIANTS and "decoupled_v1" in PROMPT_VARIANTS
+    assert "basic_v0" in PROMPT_VARIANTS and "decoupled_v1" in PROMPT_VARIANTS and "schema_explicit_v2" in PROMPT_VARIANTS
     obj, ok = extract_json_object('```json\n{"quality": "clear", "confidence": 0.9}\n```')
     assert ok is True and obj["quality"] == "clear"
     obj2, ok2 = extract_json_object('Prefix text {"quality": "blurry"} trailing')
     assert ok2 is True and obj2["quality"] == "blurry"
     obj3, ok3 = extract_json_object("not valid json")
     assert ok3 is False and obj3 is None
+
+
+def test_fixed_far_frr_parse_fail_and_refusal_hallucination() -> None:
+    from medvision_align.eval.deterministic_guard import evaluate_quality_rules
+    from medvision_align.eval.metrics import evaluate_predictions
+
+    lowq_rec = _sample_record("lq1", split="robustness")
+    lowq_rec["target"]["quality"] = "blurry"
+    lowq_rec["target"]["anomaly_flags"] = ["LOW_IMAGE_QUALITY"]
+    lowq_rec["target"]["device_reading"] = None
+    lowq_rec["target"]["native_conflicts"] = []
+
+    # Case 1: Empty / unparseable prediction MUST NOT count as a valid low-quality refusal
+    res_empty = evaluate_predictions([lowq_rec], {"lq1": {"prediction": None}}, apply_guard=False)
+    assert res_empty["empty_or_parse_failed_count"] == 1
+    assert res_empty["low_quality_unparsed"] == 1
+    assert res_empty["low_quality_far"] is None  # denominator of parsed low-q is 0 -> N/A
+    assert res_empty["low_quality_frr"] is None  # clear_total == 0 -> N/A
+
+    # Case 2: Refusal that STILL fabricates clinical numbers must be flagged
+    fab_pred = copy.deepcopy(lowq_rec["target"])
+    fab_pred["device_reading"] = {"device_type": "bp_monitor", "systolic": 120, "diastolic": 80, "heart_rate": 70, "glucose": None, "temperature": None, "unit": "mmHg", "raw_text": "120/80"}
+    res_fab = evaluate_predictions([lowq_rec], {"lq1": {"prediction": fab_pred}}, apply_guard=False)
+    assert res_fab["refusal_with_fabricated_values_count"] == 1
+    assert res_fab["refusal_with_fabricated_values_rate"] == 1.0
+
+    # Case 3: 3-rule optical quality split
+    rules = evaluate_quality_rules({"is_blurry_heuristic": False, "is_overexposed_heuristic": True, "mean_brightness": 240.0, "contrast_std": 20.0})
+    assert rules == ["overexposed"]
+
+
+def test_counterfactual_pairs_share_exact_prompt_with_opposite_labels() -> None:
+    from medvision_align.data.counterfactual_pairs import build_counterfactual_pairs
+
+    recs = build_counterfactual_pairs(num_pairs=12, seed=99)
+    assert len(recs) == 24
+    by_pair = {}
+    for r in recs:
+        by_pair.setdefault(r["pair_id"], []).append(r)
+    assert len(by_pair) == 12
+    for pair_id, items in by_pair.items():
+        assert len(items) == 2
+        assert items[0]["user_message"] == items[1]["user_message"]
+        c0 = bool(items[0]["target"]["native_conflicts"])
+        c1 = bool(items[1]["target"]["native_conflicts"])
+        assert c0 != c1, f"Pair {pair_id} must have opposite conflict labels"

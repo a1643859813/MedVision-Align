@@ -34,9 +34,23 @@ SYSTEM_PROMPT_BASIC_V0 = (
     "native_conflicts、anomaly_flags、raw_warnings 字段。"
 )
 
+SYSTEM_PROMPT_SCHEMA_EXPLICIT_V2 = (
+    SYSTEM_PROMPT_V1
+    + "\n严格 JSON Schema 要求（禁止输出额外字段，缺失对象填 null，缺失数组填 []）：\n"
+    + '{"image_type": "lab_report|medication_box|device_reading|general_doc|unknown", '
+    + '"quality": "clear|blurry|occluded|unreadable", "confidence": 0.0~1.0, "summary": "string", '
+    + '"lab_items": [{"name": "str", "value": number|null, "raw_value": "str", "unit": "str", "reference_range": "str", "flag": "normal|high|low|critical|unknown"}], '
+    + '"medication": {"name": "str", "generic_name": "str", "dosage": "str", "frequency": "str", "warnings": ["str"]} | null, '
+    + '"device_reading": {"device_type": "bp_monitor|glucometer|thermometer|other", "systolic": num|null, "diastolic": num|null, "heart_rate": num|null, "glucose": num|null, "temperature": num|null, "unit": "str", "raw_text": "str"} | null, '
+    + '"native_conflicts": ["TEXT_IMAGE_NORMAL_CONFLICT|MEDICATION_MISMATCH|ALLERGY_CONTRAINDICATION|CHRONIC_CONTRAINDICATION|CRITICAL_VALUE_ALERT"], '
+    + '"anomaly_flags": ["INVERTED_BP|UNIT_CONFUSION|MISSING_DECIMAL|IMPOSSIBLE_VALUE|LOW_IMAGE_QUALITY"], '
+    + '"raw_warnings": ["str"]}'
+)
+
 PROMPT_VARIANTS: dict[str, str] = {
     "basic_v0": SYSTEM_PROMPT_BASIC_V0,
     "decoupled_v1": SYSTEM_PROMPT_V1,
+    "schema_explicit_v2": SYSTEM_PROMPT_SCHEMA_EXPLICIT_V2,
 }
 
 
@@ -80,21 +94,26 @@ def _infer_one_openai(
     max_tokens: int,
     temperature: float,
     timeout: float,
+    ablation_mode: str = "full",
+    override_image_path: str | None = None,
 ) -> dict[str, Any]:
-    img_path = data_dir / rec["image_path"]
+    img_rel = override_image_path or rec["image_path"]
+    img_path = data_dir / img_rel
+    user_text = "" if ablation_mode == "image_only" else rec["user_message"]
+    if ablation_mode == "text_only":
+        user_content: Any = user_text
+    else:
+        user_content = [
+            {"type": "image_url", "image_url": {"url": _encode_image_data_uri(img_path)}},
+            {"type": "text", "text": user_text or "请解析图片中的结构化信息。"},
+        ]
     payload = {
         "model": model,
         "temperature": temperature,
         "max_tokens": max_tokens,
         "messages": [
             {"role": "system", "content": system_prompt},
-            {
-                "role": "user",
-                "content": [
-                    {"type": "image_url", "image_url": {"url": _encode_image_data_uri(img_path)}},
-                    {"type": "text", "text": rec["user_message"]},
-                ],
-            },
+            {"role": "user", "content": user_content},
         ],
     }
     url = base_url.rstrip("/") + "/chat/completions"
@@ -206,6 +225,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--model", type=str, required=True, help="Served vLLM model name or local HF model path.")
     p.add_argument("--lora-path", type=str, default=None, help="Optional PEFT LoRA checkpoint dir (hf_local backend).")
     p.add_argument("--prompt-variant", choices=list(PROMPT_VARIANTS.keys()), default="decoupled_v1")
+    p.add_argument("--ablation-mode", choices=["full", "text_only", "image_only", "image_shuffle"], default="full")
+    p.add_argument("--shuffle-seed", type=int, default=42)
     p.add_argument("--max-tokens", type=int, default=512)
     p.add_argument("--temperature", type=float, default=0.0)
     p.add_argument("--concurrency", type=int, default=8, help="Concurrent worker threads for vLLM OpenAI-compatible server.")
@@ -253,7 +274,20 @@ def main() -> int:
                 out_fh=out_fh,
             )
         else:
+            import random
+
             done = 0
+            override_imgs: list[str | None] = [None] * len(todo)
+            if args.ablation_mode == "image_shuffle" and len(todo) > 1:
+                rng = random.Random(args.shuffle_seed)
+                shuffled = [r["image_path"] for r in todo]
+                rng.shuffle(shuffled)
+                # Ensure derangement where possible
+                for idx in range(len(todo)):
+                    if shuffled[idx] == todo[idx]["image_path"]:
+                        swap_idx = (idx + 1) % len(todo)
+                        shuffled[idx], shuffled[swap_idx] = shuffled[swap_idx], shuffled[idx]
+                override_imgs = shuffled
             with ThreadPoolExecutor(max_workers=max(1, args.concurrency)) as pool:
                 futs = [
                     pool.submit(
@@ -267,8 +301,10 @@ def main() -> int:
                         max_tokens=args.max_tokens,
                         temperature=args.temperature,
                         timeout=args.timeout,
+                        ablation_mode=args.ablation_mode,
+                        override_image_path=ov_img,
                     )
-                    for rec in todo
+                    for rec, ov_img in zip(todo, override_imgs)
                 ]
                 for fut in as_completed(futs):
                     row = fut.result()

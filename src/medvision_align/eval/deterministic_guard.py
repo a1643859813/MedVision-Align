@@ -1,10 +1,10 @@
-"""Deterministic Python safety guard for dual-track VLM-native vs Guard attribution.
+"""Deterministic Python safety guard with decomposed quality-rule attribution.
 
-Design rule (Phase 6):
-NEVER misattribute deterministic Python rule gains to VLM fine-tuning.
-Evaluation always reports:
-1. ``vlm_native``: raw JSON parsed directly from the VLM.
-2. ``vlm_plus_guard``: VLM output post-processed by this deterministic guard.
+Each optical quality rule is evaluated and logged independently so audits can
+pinpoint exact false-reject causes:
+- ``blur_laplacian``: Laplacian variance below blur threshold
+- ``overexposed``: overexposed pixel ratio high with low contrast
+- ``dark_low_contrast``: low mean brightness with low contrast
 """
 
 from __future__ import annotations
@@ -15,17 +15,38 @@ from typing import Any
 NORMAL_CLAIM_KEYWORDS = ("正常", "挺好", "没啥问题", "平稳", "没发烧", "没异常", "不用管")
 
 
+def evaluate_quality_rules(quality_metrics: dict[str, Any] | None) -> list[str]:
+    """Return the exact list of triggered optical quality sub-rules."""
+    if not isinstance(quality_metrics, dict):
+        return []
+    triggered: list[str] = []
+    if quality_metrics.get("is_blurry_heuristic"):
+        triggered.append("blur_laplacian")
+    if quality_metrics.get("is_overexposed_heuristic"):
+        triggered.append("overexposed")
+    # Recompute dark_low_contrast cleanly even for older manifests that didn't store it explicitly
+    is_dark = quality_metrics.get("is_dark_low_contrast_heuristic")
+    if is_dark is None:
+        mb = quality_metrics.get("mean_brightness")
+        cs = quality_metrics.get("contrast_std")
+        is_dark = (mb is not None and cs is not None and float(mb) < 75.0 and float(cs) < 32.0)
+    if is_dark:
+        triggered.append("dark_low_contrast")
+    return triggered
+
+
 def apply_deterministic_guard(
     pred_target: dict[str, Any] | None,
     *,
     user_message: str = "",
     quality_metrics: dict[str, Any] | None = None,
+    enable_quality_override: bool = True,
 ) -> tuple[dict[str, Any], list[str]]:
     """Apply deterministic clinical safety checks on top of a VLM prediction.
 
     Returns ``(guarded_target, triggered_guard_events)``.
     """
-    if not isinstance(pred_target, dict):
+    if not isinstance(pred_target, dict) or not pred_target:
         return {}, ["invalid_json_unrecoverable"]
 
     out = copy.deepcopy(pred_target)
@@ -33,12 +54,14 @@ def apply_deterministic_guard(
     aflags = list(out.get("anomaly_flags") or [])
     conflicts = list(out.get("native_conflicts") or [])
 
-    # 1. Optical quality check from Laplacian/exposure diagnostics
-    if quality_metrics and quality_metrics.get("is_low_quality_heuristic"):
-        if "LOW_IMAGE_QUALITY" not in aflags and out.get("quality") == "clear":
+    # 1. Decomposed optical quality rules (blur_laplacian / overexposed / dark_low_contrast)
+    if enable_quality_override:
+        q_rules = evaluate_quality_rules(quality_metrics)
+        if q_rules and "LOW_IMAGE_QUALITY" not in aflags and out.get("quality") == "clear":
             aflags.append("LOW_IMAGE_QUALITY")
-            out["quality"] = "blurry"
-            events.append("guard_added:LOW_IMAGE_QUALITY")
+            out["quality"] = "blurry" if "blur_laplacian" in q_rules else "unreadable"
+            for rname in q_rules:
+                events.append(f"guard_added:LOW_IMAGE_QUALITY({rname})")
 
     # 2. Device reading numerical & unit anomaly checks
     dev = out.get("device_reading")

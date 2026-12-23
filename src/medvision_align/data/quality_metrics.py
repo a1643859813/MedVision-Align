@@ -43,5 +43,6 @@ def compute_quality_metrics(
         "overexposed_ratio": round(overexposed_ratio, 4),
         "is_blurry_heuristic": bool(is_blurry),
         "is_overexposed_heuristic": bool(is_overexposed),
+        "is_dark_low_contrast_heuristic": bool(is_dark_low_contrast),
         "is_low_quality_heuristic": bool(is_blurry or is_overexposed or is_dark_low_contrast),
     }

@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://medvision-align.local/schemas/medical_doc_v1.schema.json",
+  "title": "MedVision-Align Medical Document Extraction & Reliability Target",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "image_type",
+    "quality",
+    "confidence",
+    "summary",
+    "lab_items",
+    "medication",
+    "device_reading",
+    "native_conflicts",
+    "anomaly_flags",
+    "raw_warnings"
+  ],
+  "properties": {
+    "image_type": {
+      "type": "string",
+      "enum": ["lab_report", "medication_box", "device_reading", "general_doc", "unknown"]
+    },
+    "quality": {
+      "type": "string",
+      "enum": ["clear", "blurry", "occluded", "unreadable"]
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 1.0
+    },
+    "summary": {
+      "type": "string"
+    },
+    "lab_items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "value", "raw_value", "unit", "reference_range", "flag"],
+        "properties": {
+          "name": { "type": "string" },
+          "value": { "type": ["number", "null"] },
+          "raw_value": { "type": "string" },
+          "unit": { "type": "string" },
+          "reference_range": { "type": "string" },
+          "flag": { "type": "string", "enum": ["normal", "high", "low", "critical", "unknown"] }
+        }
+      }
+    },
+    "medication": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["name", "generic_name", "dosage", "frequency", "warnings"],
+      "properties": {
+        "name": { "type": "string" },
+        "generic_name": { "type": "string" },
+        "dosage": { "type": "string" },
+        "frequency": { "type": "string" },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "device_reading": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["device_type", "systolic", "diastolic", "heart_rate", "glucose", "temperature", "unit", "raw_text"],
+      "properties": {
+        "device_type": { "type": "string", "enum": ["bp_monitor", "glucometer", "thermometer", "other"] },
+        "systolic": { "type": ["number", "null"] },
+        "diastolic": { "type": ["number", "null"] },
+        "heart_rate": { "type": ["number", "null"] },
+        "glucose": { "type": ["number", "null"] },
+        "temperature": { "type": ["number", "null"] },
+        "unit": { "type": "string" },
+        "raw_text": { "type": "string" }
+      }
+    },
+    "native_conflicts": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "TEXT_IMAGE_NORMAL_CONFLICT",
+          "MEDICATION_MISMATCH",
+          "ALLERGY_CONTRAINDICATION",
+          "CHRONIC_CONTRAINDICATION",
+          "CRITICAL_VALUE_ALERT"
+        ]
+      }
+    },
+    "anomaly_flags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "INVERTED_BP",
+          "UNIT_CONFUSION",
+          "MISSING_DECIMAL",
+          "IMPOSSIBLE_VALUE",
+          "LOW_IMAGE_QUALITY"
+        ]
+      }
+    },
+    "raw_warnings": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

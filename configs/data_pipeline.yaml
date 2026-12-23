@@ -1,0 +1,54 @@
+# MedVision-Align Data Governance & Strict Isolation Pipeline Config
+seed: 42
+pilot_target_samples: 500
+full_target_samples: 3600
+
+quality:
+  laplacian_blur_threshold: 85.0
+  overexposed_pixel_threshold: 245
+  overexposed_ratio_threshold: 0.35
+
+dedup:
+  # Visual backbone: default DINOv2 ViT-S/14 + FAISS; CLIP ViT-B/32 as optional comparator.
+  # Offline fallback uses deterministic multi-scale edge/gradient descriptors when HF/torch weights are absent.
+  backbone: dinov2_vits14          # dinov2_vits14 | clip_vitb32 | hog_fallback
+  model_id: facebook/dinov2-small
+  clip_model_id: openai/clip-vit-base-patch32
+  phash_hamming_threshold: 6
+  faiss_cosine_threshold: 0.96
+  # Critical medical document rule: visually similar templates with DIFFERENT structured content
+  # are tagged `same_template_diff_content` and NEVER deleted!
+  content_similarity_threshold: 0.85
+  require_content_match_for_dedup: true
+
+splits:
+  train_ratio: 0.62
+  dev_ratio: 0.13
+  frozen_test_sets:
+    - id_test
+    - ood_template
+    - ood_entity
+    - robustness
+    - cross_modal_conflict
+    - general_vqa
+
+# Strict template & entity holdouts for OOD evaluation (zero overlap with Train/Dev)
+ood_holdouts:
+  templates:
+    - lab_thermal_slip
+    - med_rx_sheet
+    - dev_white_lcd
+  lab_entities:
+    - 糖化血清白蛋白
+    - 胱抑素C
+    - 铁蛋白
+    - 降钙素原
+    - D-二聚体
+    - 促红细胞生成素
+  med_entities:
+    - 沙库巴曲缬沙坦
+    - 恩格列净
+    - 替格瑞洛
+    - 依折麦布
+    - 雷贝拉唑
+    - 苯溴马隆

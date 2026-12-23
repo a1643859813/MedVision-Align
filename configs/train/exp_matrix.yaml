@@ -1,0 +1,90 @@
+# MedVision-Align Phase 4 Experiment Matrix (Qwen2.5-VL-7B-Instruct + ms-swift + 4-bit QLoRA)
+# Hardware Target: Lab RTX 4090 (24 GB VRAM)
+# Rule: All experiments strictly train on `sft/train_ms_swift.jsonl` and validate on `sft/dev_ms_swift.jsonl`.
+# Frozen Test Sets (6 splits) are NEVER touched during training, mining, or hyperparameter selection.
+
+base_model: Qwen/Qwen2.5-VL-7B-Instruct
+framework: ms-swift
+hardware_target: NVIDIA GeForce RTX 4090 (24 GB)
+dataset_dir: data/full_3600
+
+defaults:
+  torch_dtype: bfloat16
+  quant_bits: 4
+  bnb_4bit_quant_type: nf4
+  bnb_4bit_use_double_quant: true
+  freeze_vit: true
+  freeze_aligner: true
+  gradient_checkpointing: true
+  lora_target_modules: all-linear
+  max_length: 1536
+  max_pixels: 401408
+  per_device_train_batch_size: 1
+  gradient_accumulation_steps: 16
+  learning_rate: 1.0e-4
+  num_train_epochs: 3
+  warmup_ratio: 0.05
+  lr_scheduler_type: cosine
+  save_steps: 50
+  eval_steps: 50
+  logging_steps: 5
+  seed: 42
+  estimated_peak_vram_gb: 17.5
+
+experiments:
+  A_base:
+    description: "Group A: Base Qwen2.5-VL-7B-Instruct zero-shot (standard prompt, no fine-tuning)"
+    train_required: false
+    prompt_variant: basic_v0
+    status: Pending
+
+  B_base_prompt:
+    description: "Group B: Base Qwen2.5-VL-7B-Instruct + Decoupled Clinical Safety Prompt (optical vs numerical)"
+    train_required: false
+    prompt_variant: decoupled_v1
+    status: Pending
+
+  C_qlora_r8:
+    description: "Group C: 4-bit QLoRA Rank 8 (freeze_vit=true, language-layer LoRA)"
+    train_required: true
+    lora_rank: 8
+    lora_alpha: 16
+    lora_dropout: 0.05
+    train_file: sft/train_ms_swift.jsonl
+    val_file: sft/dev_ms_swift.jsonl
+    output_dir: outputs/C_qlora_r8
+    status: Pending
+
+  D_qlora_r16:
+    description: "Group D: 4-bit QLoRA Rank 16 (freeze_vit=true, matches verified RTX 4090 22.6 GiB budget)"
+    train_required: true
+    lora_rank: 16
+    lora_alpha: 32
+    lora_dropout: 0.05
+    train_file: sft/train_ms_swift.jsonl
+    val_file: sft/dev_ms_swift.jsonl
+    output_dir: outputs/D_qlora_r16
+    status: Pending
+
+  E_qlora_hard_mining:
+    description: "Group E: Round-2 QLoRA Rank 16 + Dev Hard-Example Remediation Data (zero test leakage)"
+    train_required: true
+    lora_rank: 16
+    lora_alpha: 32
+    lora_dropout: 0.05
+    train_file: sft/train_round2_remediation.jsonl
+    val_file: sft/dev_ms_swift.jsonl
+    output_dir: outputs/E_qlora_hard_mining
+    status: Pending
+
+  F_qlora_general_mix:
+    description: "Group F: QLoRA Rank 16 + General Document/Chart VQA Mix (anti-forgetting control)"
+    train_required: true
+    lora_rank: 16
+    lora_alpha: 32
+    lora_dropout: 0.05
+    general_mix_upsample: 2
+    train_file: sft/train_ms_swift.jsonl
+    val_file: sft/dev_ms_swift.jsonl
+    output_dir: outputs/F_qlora_general_mix
+    status: Pending

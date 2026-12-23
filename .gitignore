@@ -1,0 +1,25 @@
+# Python & build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.coverage
+
+# Generated datasets, images, outputs, and model weights (reproducible via scripts)
+/data/
+/output/
+/outputs/
+/models/
+/checkpoints/
+*.safetensors
+*.bin
+*.pt
+*.pth
+
+# Secrets & local env
+.env
+.venv/
+venv/
+*.log

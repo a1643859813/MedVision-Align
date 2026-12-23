@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "medvision-align"
+version = "0.1.0"
+description = "Multimodal LLM fine-tuning, content-aware data governance, hard-sample mining, and dual-track reliability evaluation for medical document understanding."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "Pillow>=10.0.0",
+    "opencv-python>=4.8.0",
+    "numpy>=1.24.0",
+    "faiss-cpu>=1.7.4",
+    "jsonschema>=4.20.0",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+vision = [
+    "torch>=2.2.0",
+    "transformers>=4.46.0",
+    "open-clip-torch>=2.24.0",
+]
+train = [
+    "peft>=0.13.0",
+    "ms-swift>=3.5.0",
+    "bitsandbytes>=0.45.0",
+    "qwen-vl-utils==0.0.10",
+]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

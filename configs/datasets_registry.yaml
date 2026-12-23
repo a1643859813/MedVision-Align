@@ -1,0 +1,41 @@
+# External & Synthetic Dataset Provenance & License Registry
+# Rule: Every dataset must document source, license, PII status, and redistribution policy.
+datasets:
+  - id: medvision_synth_v1
+    name: MedVision-Align Multi-Template Synthetic Medical Documents
+    source: Programmatic Pillow/OpenCV renderer (src/medvision_align/data/synth_templates.py)
+    license: MIT
+    contains_pii: false
+    allow_redistribution: true
+    tasks:
+      - lab_report
+      - medication_box
+      - device_reading
+      - cross_modal_conflict
+      - unit_value_anomaly
+      - low_quality_reject
+
+  - id: medvision_general_doc_v1
+    name: MedVision-Align Synthetic General Document & Chart VQA (Regression Control)
+    source: Programmatic general receipt/table/chart renderer + optional DocVQA/TextVQA adapter
+    license: MIT
+    contains_pii: false
+    allow_redistribution: true
+    tasks:
+      - general_vqa
+
+  - id: slake_medical_vqa
+    name: SLAKE 1.0 Bilingual Medical VQA (Optional External Adapter)
+    source: https://www.med-vqa.com/slake/
+    license: CC-BY-4.0 (Research / Attribution Required)
+    contains_pii: false
+    allow_redistribution: false
+    notes: Loaded locally via public_adapters.py when user downloads official archive; raw images are gitignored.
+
+  - id: docvqa_subset
+    name: DocVQA Validation Subset (Optional General Document Regression)
+    source: https://www.docvqa.org/
+    license: Custom Research / Task-Specific (Verify before redistribution)
+    contains_pii: false
+    allow_redistribution: false
+    notes: Used strictly for General VQA forgetting regression; raw images are never committed to Git.

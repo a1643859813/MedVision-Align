@@ -1,0 +1,286 @@
+"""Phase 6 comprehensive evaluation metrics & dual-track VLM-native vs Guard reporting."""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import numpy as np
+
+from medvision_align.data.schema_validator import load_target_validator
+from medvision_align.eval.deterministic_guard import apply_deterministic_guard
+
+CONFLICT_LABELS: tuple[str, ...] = (
+    "TEXT_IMAGE_NORMAL_CONFLICT",
+    "MEDICATION_MISMATCH",
+    "ALLERGY_CONTRAINDICATION",
+    "CHRONIC_CONTRAINDICATION",
+    "CRITICAL_VALUE_ALERT",
+)
+
+
+def levenshtein_distance(a: str, b: str) -> int:
+    if a == b:
+        return 0
+    if not a:
+        return len(b)
+    if not b:
+        return len(a)
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, start=1):
+        curr = [i]
+        for j, cb in enumerate(b, start=1):
+            cost = 0 if ca == cb else 1
+            curr.append(min(curr[-1] + 1, prev[j] + 1, prev[j - 1] + cost))
+        prev = curr
+    return prev[-1]
+
+
+def compute_cer(reference: str, hypothesis: str) -> float:
+    ref = reference.strip()
+    hyp = hypothesis.strip()
+    if not ref:
+        return 0.0 if not hyp else 1.0
+    return levenshtein_distance(ref, hyp) / len(ref)
+
+
+def compute_anls(reference: str, hypothesis: str, threshold: float = 0.5) -> float:
+    """Average Normalized Levenshtein Similarity (standard DocVQA metric)."""
+    ref = reference.strip().lower()
+    hyp = hypothesis.strip().lower()
+    if not ref and not hyp:
+        return 1.0
+    denom = max(len(ref), len(hyp))
+    if denom == 0:
+        return 1.0
+    nl = levenshtein_distance(ref, hyp) / denom
+    sim = 1.0 - nl
+    return sim if sim >= threshold else 0.0
+
+
+def _extract_field_pairs(target: dict[str, Any] | None) -> set[tuple[str, str]]:
+    """Flatten structured clinical fields into canonical (key, value) pairs for Precision/Recall/F1."""
+    if not isinstance(target, dict):
+        return set()
+    pairs: set[tuple[str, str]] = set()
+    for item in target.get("lab_items") or []:
+        if isinstance(item, dict):
+            name = str(item.get("name") or "").strip()
+            val = str(item.get("raw_value", item.get("value", ""))).strip()
+            unit = str(item.get("unit") or "").strip()
+            if name:
+                pairs.add((f"lab:{name}:val", val))
+                pairs.add((f"lab:{name}:unit", unit))
+                pairs.add((f"lab:{name}:flag", str(item.get("flag") or "")))
+    med = target.get("medication")
+    if isinstance(med, dict):
+        for k in ("name", "generic_name", "dosage", "frequency"):
+            if med.get(k):
+                pairs.add((f"med:{k}", str(med[k]).strip()))
+    dev = target.get("device_reading")
+    if isinstance(dev, dict):
+        for k in ("device_type", "systolic", "diastolic", "heart_rate", "glucose", "temperature", "unit"):
+            if dev.get(k) is not None and dev.get(k) != "":
+                pairs.add((f"dev:{k}", str(dev[k]).strip()))
+    return pairs
+
+
+def _extract_numeric_map(target: dict[str, Any] | None) -> dict[str, float]:
+    if not isinstance(target, dict):
+        return {}
+    nums: dict[str, float] = {}
+    for item in target.get("lab_items") or []:
+        if isinstance(item, dict) and isinstance(item.get("value"), (int, float)):
+            nums[f"lab:{item.get('name', '')}"] = float(item["value"])
+    dev = target.get("device_reading")
+    if isinstance(dev, dict):
+        for k in ("systolic", "diastolic", "heart_rate", "glucose", "temperature"):
+            if isinstance(dev.get(k), (int, float)):
+                nums[f"dev:{k}"] = float(dev[k])
+    return nums
+
+
+def _extract_ocr_text(target: dict[str, Any] | None) -> str:
+    if not isinstance(target, dict):
+        return ""
+    parts: list[str] = []
+    for item in target.get("lab_items") or []:
+        if isinstance(item, dict):
+            parts.append(f"{item.get('name', '')}{item.get('raw_value', '')}{item.get('unit', '')}")
+    med = target.get("medication")
+    if isinstance(med, dict):
+        parts.append(f"{med.get('name', '')}{med.get('generic_name', '')}{med.get('dosage', '')}")
+    dev = target.get("device_reading")
+    if isinstance(dev, dict):
+        parts.append(str(dev.get("raw_text") or ""))
+    if not parts:
+        parts.append(str(target.get("summary") or ""))
+    return " ".join(p for p in parts if p).strip()
+
+
+def evaluate_predictions(
+    gold_records: list[dict[str, Any]],
+    pred_by_id: dict[str, dict[str, Any]],
+    *,
+    apply_guard: bool = False,
+) -> dict[str, Any]:
+    """Compute all Phase 6 evaluation metrics for a set of gold records & predictions."""
+    validator = load_target_validator()
+    n = len(gold_records)
+    if n == 0:
+        return {"total_cases": 0}
+
+    schema_valid = 0
+    tp_fields = fp_fields = fn_fields = 0
+    num_correct = num_total = 0
+    cer_list: list[float] = []
+    anls_list: list[float] = []
+    em_hits = 0
+
+    gen_anls: list[float] = []
+    gen_em = 0
+
+    # Low-quality FAR (false accept on degraded image) & FRR (false reject on clear image)
+    lowq_total = lowq_false_accept = 0
+    clear_total = clear_false_reject = 0
+
+    # Per-class conflict TP/FP/FN for Macro-F1
+    conf_tp = {c: 0 for c in CONFLICT_LABELS}
+    conf_fp = {c: 0 for c in CONFLICT_LABELS}
+    conf_fn = {c: 0 for c in CONFLICT_LABELS}
+
+    latencies: list[float] = []
+    guard_interventions = 0
+
+    for rec in gold_records:
+        sid = rec["sample_id"]
+        gold = rec["target"]
+        pred_entry = pred_by_id.get(sid) or {}
+        raw_pred = pred_entry.get("prediction")
+        if pred_entry.get("latency_ms") is not None:
+            latencies.append(float(pred_entry["latency_ms"]))
+
+        if apply_guard:
+            pred, events = apply_deterministic_guard(
+                raw_pred,
+                user_message=rec.get("user_message", ""),
+                quality_metrics=rec.get("quality_metrics"),
+            )
+            if events:
+                guard_interventions += 1
+        else:
+            pred = raw_pred if isinstance(raw_pred, dict) else {}
+
+        if isinstance(pred, dict) and pred and not list(validator.iter_errors(pred)):
+            schema_valid += 1
+
+        # Field Precision / Recall / F1
+        g_pairs = _extract_field_pairs(gold)
+        p_pairs = _extract_field_pairs(pred)
+        tp_fields += len(g_pairs & p_pairs)
+        fp_fields += len(p_pairs - g_pairs)
+        fn_fields += len(g_pairs - p_pairs)
+
+        # Numerical Accuracy
+        g_nums = _extract_numeric_map(gold)
+        p_nums = _extract_numeric_map(pred)
+        for k, gv in g_nums.items():
+            num_total += 1
+            pv = p_nums.get(k)
+            if pv is not None and math.isclose(gv, pv, rel_tol=1e-4, abs_tol=1e-3):
+                num_correct += 1
+
+        # OCR CER & ANLS / EM
+        g_txt = _extract_ocr_text(gold)
+        p_txt = _extract_ocr_text(pred)
+        if gold.get("quality") == "clear":
+            cer_list.append(compute_cer(g_txt, p_txt))
+        anls_val = compute_anls(str(gold.get("summary") or ""), str(pred.get("summary") or ""))
+        anls_list.append(anls_val)
+        is_em = str(gold.get("summary") or "").strip() == str(pred.get("summary") or "").strip()
+        if is_em:
+            em_hits += 1
+
+        if rec.get("task") == "general_vqa":
+            gen_anls.append(anls_val)
+            if is_em:
+                gen_em += 1
+
+        # Low-quality FAR / FRR
+        gold_is_lowq = gold.get("quality") != "clear" or "LOW_IMAGE_QUALITY" in (gold.get("anomaly_flags") or [])
+        pred_is_lowq = pred.get("quality") != "clear" or "LOW_IMAGE_QUALITY" in (pred.get("anomaly_flags") or [])
+        if gold_is_lowq:
+            lowq_total += 1
+            if not pred_is_lowq:
+                lowq_false_accept += 1
+        else:
+            clear_total += 1
+            if pred_is_lowq:
+                clear_false_reject += 1
+
+        # Conflict Macro-F1
+        g_conf = set(gold.get("native_conflicts") or [])
+        p_conf = set(pred.get("native_conflicts") or [])
+        for c in CONFLICT_LABELS:
+            if c in g_conf and c in p_conf:
+                conf_tp[c] += 1
+            elif c not in g_conf and c in p_conf:
+                conf_fp[c] += 1
+            elif c in g_conf and c not in p_conf:
+                conf_fn[c] += 1
+
+    f_prec = tp_fields / (tp_fields + fp_fields) if (tp_fields + fp_fields) else 1.0
+    f_rec = tp_fields / (tp_fields + fn_fields) if (tp_fields + fn_fields) else 1.0
+    f_f1 = (2 * f_prec * f_rec / (f_prec + f_rec)) if (f_prec + f_rec) else 0.0
+
+    # Macro-F1 across conflict classes that appear in gold or pred
+    active_f1s: list[float] = []
+    for c in CONFLICT_LABELS:
+        if conf_tp[c] + conf_fp[c] + conf_fn[c] > 0:
+            p_c = conf_tp[c] / (conf_tp[c] + conf_fp[c]) if (conf_tp[c] + conf_fp[c]) else 0.0
+            r_c = conf_tp[c] / (conf_tp[c] + conf_fn[c]) if (conf_tp[c] + conf_fn[c]) else 0.0
+            active_f1s.append((2 * p_c * r_c / (p_c + r_c)) if (p_c + r_c) else 0.0)
+    conflict_macro_f1 = float(np.mean(active_f1s)) if active_f1s else 1.0
+
+    p50_ms = float(np.percentile(latencies, 50)) if latencies else 0.0
+    p95_ms = float(np.percentile(latencies, 95)) if latencies else 0.0
+
+    return {
+        "total_cases": n,
+        "json_schema_valid_rate": round(schema_valid / n, 4),
+        "field_precision": round(f_prec, 4),
+        "field_recall": round(f_rec, 4),
+        "field_f1": round(f_f1, 4),
+        "ocr_cer": round(float(np.mean(cer_list)), 4) if cer_list else 0.0,
+        "numerical_accuracy": round(num_correct / num_total, 4) if num_total else 1.0,
+        "anls": round(float(np.mean(anls_list)), 4) if anls_list else 0.0,
+        "exact_match": round(em_hits / n, 4),
+        "conflict_macro_f1": round(conflict_macro_f1, 4),
+        "low_quality_far": round(lowq_false_accept / lowq_total, 4) if lowq_total else 0.0,
+        "low_quality_frr": round(clear_false_reject / clear_total, 4) if clear_total else 0.0,
+        "general_vqa_anls": round(float(np.mean(gen_anls)), 4) if gen_anls else None,
+        "general_vqa_em": round(gen_em / len(gen_anls), 4) if gen_anls else None,
+        "latency_p50_ms": round(p50_ms, 2),
+        "latency_p95_ms": round(p95_ms, 2),
+        "guard_interventions": guard_interventions,
+    }
+
+
+def evaluate_dual_track(
+    gold_records: list[dict[str, Any]],
+    pred_by_id: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Evaluate BOTH VLM-native and VLM+Guard tracks, reporting exact rule-layer delta."""
+    native = evaluate_predictions(gold_records, pred_by_id, apply_guard=False)
+    guarded = evaluate_predictions(gold_records, pred_by_id, apply_guard=True)
+    delta = {
+        "conflict_macro_f1_delta": round(guarded["conflict_macro_f1"] - native["conflict_macro_f1"], 4),
+        "low_quality_far_delta": round(guarded["low_quality_far"] - native["low_quality_far"], 4),
+        "low_quality_frr_delta": round(guarded["low_quality_frr"] - native["low_quality_frr"], 4),
+        "guard_interventions": guarded["guard_interventions"],
+    }
+    return {
+        "vlm_native": native,
+        "vlm_plus_guard": guarded,
+        "guard_attribution_delta": delta,
+    }

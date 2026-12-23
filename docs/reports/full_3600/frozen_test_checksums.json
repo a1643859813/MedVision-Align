@@ -1,0 +1,32 @@
+{
+  "id_test": {
+    "file": "splits/id_test.jsonl",
+    "count": 275,
+    "sha256": "a1ef3eabaf2d8b5637308a96c90f8ca5d7ed488cab82622ce79e7979c248a13e"
+  },
+  "ood_template": {
+    "file": "splits/ood_template.jsonl",
+    "count": 205,
+    "sha256": "81804550f12aa878826ebb1f481a552a057c0a842daeded4f5443ae3de394358"
+  },
+  "ood_entity": {
+    "file": "splits/ood_entity.jsonl",
+    "count": 162,
+    "sha256": "3e53d893cc48c4b03ec40f60a7d2c898c62fc7c957cdd1dd425a2d2b5176c697"
+  },
+  "robustness": {
+    "file": "splits/robustness.jsonl",
+    "count": 126,
+    "sha256": "c04bcae24ad73c86a5ca2f6d008b57272fe1bdd7a4c8e8cce9ef7574f4a9f3b2"
+  },
+  "cross_modal_conflict": {
+    "file": "splits/cross_modal_conflict.jsonl",
+    "count": 159,
+    "sha256": "2d8bf60fefaf6f14b2dbfe665095be27598c142c64f77e6b6d86c6cbebaa01d5"
+  },
+  "general_vqa": {
+    "file": "splits/general_vqa.jsonl",
+    "count": 108,
+    "sha256": "f8d205929830b544a23571dd0095363dcfa9e80a7df4600c5337288a75933f0f"
+  }
+}

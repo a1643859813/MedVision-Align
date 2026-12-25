@@ -134,7 +134,7 @@ OOD_MED_SPECS: list[dict[str, Any]] = [
     {"name": "立加利仙", "generic": "苯溴马隆", "dosages": ["50mg*10片", "50mg*20片", "25mg*20片"], "freqs": ["早餐后口服", "每日一次餐后服"], "warnings": ["大量饮水，重度肾结石慎用"], "class": "gout"},
 ]
 
-LAB_TEMPLATES_ID = ("lab_classic_green", "lab_hospital_blue", "lab_minimal_bw")
+LAB_TEMPLATES_ID = ("lab_classic_green", "lab_hospital_blue", "lab_minimal_bw", "lab_compact_inline", "lab_mobile_card")
 LAB_TEMPLATES_OOD = ("lab_thermal_slip",)
 MED_TEMPLATES_ID = ("med_green_box", "med_vertical_card", "med_bottle_label", "med_blister_card")
 MED_TEMPLATES_OOD = ("med_rx_sheet",)
@@ -217,6 +217,50 @@ def _render_lab(template_id: str, spec: dict[str, Any], font_path: str | None) -
             y += 54
         draw.line([(16, h - 40), (w - 16, h - 40)], fill=(120, 120, 120), width=1)
         draw.text((22, h - 30), "非真实患者数据 · OOD版式", fill=(95, 95, 95), font=f_small)
+        return img
+
+    if template_id == "lab_compact_inline":
+        # Independent ID non-tabular inline list layout (trains unit/flag parsing without touching OOD thermal slip)
+        w, h = 640, max(320, 160 + len(rows) * 64)
+        img = Image.new("RGB", (w, h), (250, 251, 252))
+        draw = ImageDraw.Draw(img)
+        f_title = _load_font(font_path, 23)
+        f_body = _load_font(font_path, 18)
+        f_small = _load_font(font_path, 14)
+        draw.rectangle([(18, 16), (w - 18, 68)], fill=(36, 86, 112))
+        draw.text((34, 28), f"{title}（简版报告）", fill=(255, 255, 255), font=f_title)
+        draw.text((24, 80), f"单号：{spec.get('report_no', 'MV-0001')}  |  检验样本：外周静脉血", fill=(72, 82, 90), font=f_small)
+        y = 112
+        for r in rows:
+            flag = r.get("flag", "normal")
+            tag = "[危急]" if flag == "critical" else ("[偏高↑]" if flag == "high" else ("[偏低↓]" if flag == "low" else "[正常]"))
+            color = (180, 26, 36) if flag in {"critical", "high", "low"} else (24, 34, 42)
+            draw.line([(24, y + 52), (w - 24, y + 52)], fill=(216, 224, 230), width=1)
+            draw.text((28, y + 4), f"{r['name']}：{r['raw_value']} {r['unit']}  {tag}", fill=color, font=f_body)
+            draw.text((28, y + 30), f"参考区间 {r['reference_range']}", fill=(96, 106, 114), font=f_small)
+            y += 60
+        return img
+
+    if template_id == "lab_mobile_card":
+        # Independent ID mobile-app stacked card layout (non-tabular, rounded item cards)
+        w, h = 520, max(360, 150 + len(rows) * 84)
+        img = Image.new("RGB", (w, h), (238, 242, 247))
+        draw = ImageDraw.Draw(img)
+        f_title = _load_font(font_path, 22)
+        f_body = _load_font(font_path, 19)
+        f_small = _load_font(font_path, 14)
+        draw.rectangle([(0, 0), (w, 60)], fill=(28, 104, 96))
+        draw.text((22, 16), f"电子检验报告 · {spec.get('report_no', 'MV-0001')}", fill=(255, 255, 255), font=f_title)
+        y = 78
+        for r in rows:
+            flag = r.get("flag", "normal")
+            badge = "!!" if flag == "critical" else ("↑" if flag == "high" else ("↓" if flag == "low" else ""))
+            val_color = (188, 28, 36) if flag in {"critical", "high", "low"} else (22, 32, 38)
+            draw.rounded_rectangle([(20, y), (w - 20, y + 70)], radius=12, fill=(255, 255, 255), outline=(204, 214, 224), width=2)
+            draw.text((36, y + 12), f"{r['name']}", fill=(22, 30, 36), font=f_body)
+            draw.text((260, y + 12), f"{r['raw_value']} {r['unit']} {badge}".strip(), fill=val_color, font=f_body)
+            draw.text((36, y + 42), f"参考值：{r['reference_range']}", fill=(102, 112, 122), font=f_small)
+            y += 82
         return img
 
     palette = {

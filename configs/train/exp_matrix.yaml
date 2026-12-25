@@ -88,3 +88,14 @@ experiments:
     val_file: sft/dev_ms_swift.jsonl
     output_dir: outputs/F_qlora_general_mix
     status: Pending
+
+  E_qlora_v2_balanced:
+    description: "Group E (v2): QLoRA Rank 16 on shortcut-free balanced bidirectional counterfactual + quality-decoupling + compact multi-layout train set (unified schema_explicit_v2)"
+    train_required: true
+    lora_rank: 16
+    lora_alpha: 32
+    lora_dropout: 0.05
+    train_file: sft/train_group_e_ms_swift.jsonl
+    val_file: sft/dev_v2_ms_swift.jsonl
+    output_dir: outputs/E_qlora_v2_balanced
+    status: Pending

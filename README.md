@@ -79,9 +79,13 @@ flowchart LR
 | `degraded_neutral` 漏拒 FAR / `clear_misleading` 误拒 FRR | `7.5%` / `59.0%` | `30.0%` / `17.5%` | **`2.5%` / `0.0%`** |
 | 低质量拒识后仍编造数值（80 题退化样本） | `58 / 80` | `7 / 80` | **`0 / 80`** |
 
-### 3.4 已知边界与后续计划（A / C / F 与外部真实数据仍为 `Pending`）
-- **合成域与字体边界**：当前云端 v2 评测为 Linux 单一开源字体下的合成医疗文档，尚未引入真实医院拍摄样本与外部 DocVQA / ChartQA 遗忘对照。
-- **完整历史与审计文档**：Run-1/Run-2 原始审计见 [docs/reports/CREDIBILITY_AND_RETEST_AUDIT.md](docs/reports/CREDIBILITY_AND_RETEST_AUDIT.md)；v2 审计与三方对照见 [docs/reports/V2_UNIFIED_EVAL_REPORT.md](docs/reports/V2_UNIFIED_EVAL_REPORT.md)；魔搭复现指南见 [docs/MODELSCOPE_RUNBOOK.md](docs/MODELSCOPE_RUNBOOK.md)。
+### 3.4 外部真实通用回归与深度审计结论（ChartQA 200 实测完成）
+- **ChartQA test（200 题外部真实图表，统一中性通用 Prompt，0 丢包）**：Base Relaxed Acc `72.50%` → Group D **`75.50%`** → Group E **`75.50%`**，三者医疗 JSON 污染率均为 **`0.0%`（0/200）**，未观察到通用图表理解退化或医疗 JSON 格式强迫症。
+- **DocVQA val（200 题高分扫描件）**：首轮因 174/200 张高分辨率图超出 vLLM `--max-model-len 2048` 触发 HTTP 400，诚实标为 `Pending`（已在 `eval_external_general_vqa.py` 补齐 `max_image_side=1280` 缩放，待重跑）。
+- **“100% 指标”深度审计边界**（详阅 [docs/reports/V2_DEEP_CREDIBILITY_AUDIT.md](docs/reports/V2_DEEP_CREDIBILITY_AUDIT.md)）：
+  - 严格精确集合重评（`pred_pos_c == gold_pos_c`）下 Group E 仍保持 `SPDI 100.0% (0 额外误报)` 与 `degraded_neutral` 洁净拒识率 `97.50%`；
+  - 审计同时诚实暴露了 `SIDP` 存在 `90.8%` 纯文本词面捷径、`SPDI` 正常/异常数值安全间隔偏宽（血压 `31 mmHg` / 血糖 `6.4 mmol/L`）以及实拍图与 DocVQA 待补测等边界条件。
+- **完整文档索引**：Run-1/Run-2 审计见 [CREDIBILITY_AND_RETEST_AUDIT.md](docs/reports/CREDIBILITY_AND_RETEST_AUDIT.md)；v2 三方对照见 [V2_UNIFIED_EVAL_REPORT.md](docs/reports/V2_UNIFIED_EVAL_REPORT.md)；深度审计见 [V2_DEEP_CREDIBILITY_AUDIT.md](docs/reports/V2_DEEP_CREDIBILITY_AUDIT.md)；实拍指南见 [REAL_PHONE_CAPTURE_GUIDE.md](docs/REAL_PHONE_CAPTURE_GUIDE.md)。
 
 ---
 

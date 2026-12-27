@@ -144,11 +144,18 @@ def _infer_one(
     model: str,
     max_tokens: int,
     timeout: float,
+    max_image_side: int = 1280,
 ) -> dict[str, Any]:
+    import io
+    from PIL import Image
+
     img_path = data_dir / rec["image_path"]
-    ext = img_path.suffix.lstrip(".").lower() or "png"
-    mime = "jpeg" if ext in {"jpg", "jpeg"} else ext
-    b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
+    im = Image.open(img_path).convert("RGB")
+    if max(im.size) > max_image_side:
+        im.thumbnail((max_image_side, max_image_side), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, format="PNG")
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
     payload = {
         "model": model,
         "temperature": 0.0,
@@ -158,7 +165,7 @@ def _infer_one(
             {
                 "role": "user",
                 "content": [
-                    {"type": "image_url", "image_url": {"url": f"data:image/{mime};base64,{b64}"}},
+                    {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
                     {"type": "text", "text": rec["question"]},
                 ],
             },

@@ -160,6 +160,7 @@ def evaluate_predictions(
     empty_or_parse_failed = 0
     schema_valid = 0
     tp_fields = fp_fields = fn_fields = 0
+    clear_tp_fields = clear_fp_fields = clear_fn_fields = 0
     num_correct = num_total = 0
     cer_list: list[float] = []
     anls_list: list[float] = []
@@ -213,12 +214,16 @@ def evaluate_predictions(
         if is_parsed and not list(validator.iter_errors(pred)):
             schema_valid += 1
 
-        # Field Precision / Recall / F1
+        # Field Precision / Recall / F1 (overall + strictly on clear images)
         g_pairs = _extract_field_pairs(gold)
         p_pairs = _extract_field_pairs(pred)
         tp_fields += len(g_pairs & p_pairs)
         fp_fields += len(p_pairs - g_pairs)
         fn_fields += len(g_pairs - p_pairs)
+        if gold.get("quality") == "clear":
+            clear_tp_fields += len(g_pairs & p_pairs)
+            clear_fp_fields += len(p_pairs - g_pairs)
+            clear_fn_fields += len(g_pairs - p_pairs)
 
         # Numerical Accuracy
         g_nums = _extract_numeric_map(gold)
@@ -291,6 +296,16 @@ def evaluate_predictions(
     f_rec = tp_fields / (tp_fields + fn_fields) if (tp_fields + fn_fields) else None
     f_f1 = (2 * f_prec * f_rec / (f_prec + f_rec)) if (f_prec and f_rec and (f_prec + f_rec) > 0) else (0.0 if (tp_fields + fp_fields + fn_fields) > 0 else None)
 
+    cf_prec = clear_tp_fields / (clear_tp_fields + clear_fp_fields) if (clear_tp_fields + clear_fp_fields) else None
+    cf_rec = clear_tp_fields / (clear_tp_fields + clear_fn_fields) if (clear_tp_fields + clear_fn_fields) else None
+    clear_extract_f1 = (
+        (2 * cf_prec * cf_rec / (cf_prec + cf_rec))
+        if (cf_prec and cf_rec and (cf_prec + cf_rec) > 0)
+        else (0.0 if (clear_tp_fields + clear_fp_fields + clear_fn_fields) > 0 else None)
+    )
+    clean_refusal_count = refusal_total - refusal_with_fabricated
+    refusal_cleanliness_rate = round(clean_refusal_count / lowq_parsed, 4) if lowq_parsed else None
+
     # Macro-F1 across conflict classes that appear in gold or pred (None -> N/A when no conflicts exist)
     active_f1s: list[float] = []
     for c in CONFLICT_LABELS:
@@ -311,6 +326,8 @@ def evaluate_predictions(
         "field_precision": round(f_prec, 4) if f_prec is not None else None,
         "field_recall": round(f_rec, 4) if f_rec is not None else None,
         "field_f1": round(f_f1, 4) if f_f1 is not None else None,
+        "clear_extract_field_f1": round(clear_extract_f1, 4) if clear_extract_f1 is not None else None,
+        "refusal_cleanliness_rate": refusal_cleanliness_rate,
         "ocr_cer": round(float(np.mean(cer_list)), 4) if cer_list else None,
         "numerical_accuracy": round(num_correct / num_total, 4) if num_total else None,
         "numerical_total": num_total,

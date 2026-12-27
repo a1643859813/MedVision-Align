@@ -34,8 +34,24 @@ datasets:
 
   - id: docvqa_subset
     name: DocVQA Validation Subset (Optional General Document Regression)
-    source: https://www.docvqa.org/
+    source: https://huggingface.co/datasets/lmms-lab/DocVQA
     license: Custom Research / Task-Specific (Verify before redistribution)
     contains_pii: false
     allow_redistribution: false
-    notes: Used strictly for General VQA forgetting regression; raw images are never committed to Git.
+    notes: Used strictly for General VQA forgetting regression (n=200 val); raw images are never committed to Git.
+
+  - id: chartqa_subset
+    name: ChartQA Test Subset (External General Chart VQA Regression)
+    source: https://huggingface.co/datasets/HuggingFaceM4/ChartQA
+    license: GPL-3.0 / ChartQA Research (Non-redistributable raw images)
+    contains_pii: false
+    allow_redistribution: false
+    notes: Used strictly for General VQA forgetting regression (n=200 test, Relaxed Acc +-5%); raw images are gitignored.
+
+  - id: wikimedia_commons_real_med_v1
+    name: Wikimedia Commons CC-Licensed Real Medical Device & Packaging Photos
+    source: https://commons.wikimedia.org/w/api.php (Category:Digital_sphygmomanometers, Category:Glucose_meters, etc.)
+    license: CC0 / CC-BY / CC-BY-SA (Per-image provenance recorded in manifests/provenance.json)
+    contains_pii: false
+    allow_redistribution: false
+    notes: Reproducibly fetched via scripts/fetch_wikimedia_real_photos.py; raw images are gitignored.

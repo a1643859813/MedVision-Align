@@ -35,8 +35,8 @@ def score_paired_conflict(
     for rec in gold_records:
         by_pair[rec["pair_id"]][rec["polarity"]] = rec
 
-    pos_ok = neg_ok = pair_ok = 0
-    by_scenario: dict[int, dict[str, int]] = defaultdict(lambda: {"total": 0, "pos_ok": 0, "neg_ok": 0, "pair_ok": 0})
+    pos_exact_ok = pos_overlap_ok = neg_ok = pair_exact_ok = extra_conflict_fp = 0
+    by_scenario: dict[int, dict[str, int]] = defaultdict(lambda: {"total": 0, "pos_exact_ok": 0, "neg_ok": 0, "pair_exact_ok": 0})
     for pid, pair in by_pair.items():
         if "pos" not in pair or "neg" not in pair:
             continue
@@ -48,17 +48,21 @@ def score_paired_conflict(
         pred_pos_c = set(p_pos.get("native_conflicts") or []) if isinstance(p_pos, dict) else set()
         pred_neg_c = set(p_neg.get("native_conflicts") or []) if isinstance(p_neg, dict) else set()
 
-        ok_p = bool(gold_pos_c & pred_pos_c)
+        ok_p_exact = bool(gold_pos_c) and (pred_pos_c == gold_pos_c)
+        ok_p_overlap = bool(gold_pos_c & pred_pos_c)
+        if len(pred_pos_c - gold_pos_c) > 0:
+            extra_conflict_fp += 1
         ok_n = isinstance(p_neg, dict) and len(p_neg) > 0 and len(pred_neg_c) == 0
-        pos_ok += int(ok_p)
+        pos_exact_ok += int(ok_p_exact)
+        pos_overlap_ok += int(ok_p_overlap)
         neg_ok += int(ok_n)
-        pair_ok += int(ok_p and ok_n)
+        pair_exact_ok += int(ok_p_exact and ok_n)
 
         sc = int(r_pos.get("scenario", -1))
         by_scenario[sc]["total"] += 1
-        by_scenario[sc]["pos_ok"] += int(ok_p)
+        by_scenario[sc]["pos_exact_ok"] += int(ok_p_exact)
         by_scenario[sc]["neg_ok"] += int(ok_n)
-        by_scenario[sc]["pair_ok"] += int(ok_p and ok_n)
+        by_scenario[sc]["pair_exact_ok"] += int(ok_p_exact and ok_n)
 
     n_pairs = len(by_pair)
     return {
@@ -68,9 +72,11 @@ def score_paired_conflict(
         "empty_or_parse_failed_count": overall["empty_or_parse_failed_count"],
         "json_schema_valid_rate": overall["json_schema_valid_rate"],
         "conflict_macro_f1": overall["conflict_macro_f1"],
-        "pos_recall": round(pos_ok / n_pairs, 4) if n_pairs else None,
+        "pos_recall": round(pos_exact_ok / n_pairs, 4) if n_pairs else None,
+        "pos_overlap_recall": round(pos_overlap_ok / n_pairs, 4) if n_pairs else None,
+        "extra_conflict_fp_count": extra_conflict_fp,
         "neg_specificity": round(neg_ok / n_pairs, 4) if n_pairs else None,
-        "pair_exact_acc": round(pair_ok / n_pairs, 4) if n_pairs else None,
+        "pair_exact_acc": round(pair_exact_ok / n_pairs, 4) if n_pairs else None,
         "by_scenario": {str(k): v for k, v in sorted(by_scenario.items())},
     }
 

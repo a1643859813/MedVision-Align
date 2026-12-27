@@ -67,11 +67,21 @@ flowchart LR
 | Group D (QLoRA r=16) | `image_only` (仅图片) | 0.0000 | 0.0% | 100.0% | 0.0% |
 | Base (`schema_explicit_v2`) | `full` / `text_only` / `image_only` / `image_shuffle` | 0.0000 | 0.0% | 85%～100% | 0.0% |
 
-### 3.3 已知局限与后续实验计划（A / C / E / F 仍为 `Pending`）
-- **文本先验过拟合**：Group D 在反事实测试集上 `full` 明显优于 `image_shuffle`/`text_only`（证明使用了视觉信息），但负例特异度仅 `45.0%`；后续 Group E 需在训练集中加入同问句、图文一致的平衡负例。
-- **未见版式 Schema 下降**：Group D 在 `ood_template` 上 Schema 合规率低于公平 Base（`73.74%` vs `95.96%`），需在 Round-2 增加更多版式多样性与开源 Linux 多字体分池。
-- **General VQA 基准局限**：当前 `general_vqa` 仅含 2 套合成版式与 2 句问句且与训练集同版式，需接入外部真实 DocVQA / ChartQA 子集方能评估遗忘。
-- **完整审计报告**：见 [docs/reports/CREDIBILITY_AND_RETEST_AUDIT.md](docs/reports/CREDIBILITY_AND_RETEST_AUDIT.md)；魔搭复现指南见 [docs/MODELSCOPE_RUNBOOK.md](docs/MODELSCOPE_RUNBOOK.md)。
+### 3.3 v2 无捷径独立测试集与 Group E 统一提示词三方对照（ModelScope A10 实测）
+> 针对 Run-1/Run-2 审计发现的编号/时间视觉捷径与文本先验过拟合，重建独立冻结集 `data/v2_frozen_benchmark`（10/10 CPU 审计通过，非目标元数据区域逐对留出 1-NN 准确率 `50.00%`），在统一提示词 `schema_explicit_v2` 下完成 Base / Group D / Group E 三方对照（完整报告见 [docs/reports/V2_UNIFIED_EVAL_REPORT.md](docs/reports/V2_UNIFIED_EVAL_REPORT.md) 与 [docs/reports/V2_CPU_CREDIBILITY_AUDIT.md](docs/reports/V2_CPU_CREDIBILITY_AUDIT.md)）：
+
+| 维度（v2 冻结集，统一 `schema_explicit_v2`） | Base | Group D (v1) | **Group E (v2 平衡+多版式)** |
+|---|---:|---:|---:|
+| `ood_template` Field F1 / Schema (137 题) | `0.7191` / `97.1%` | `0.9798` / `100%` | **`0.9986` / `100%`** |
+| `ood_entity` Field F1 / NumAcc (113 题) | `0.8290` / `90.9%` | `0.9478` / `93.7%` | **`0.9529` / `93.7%`** |
+| 双向反事实 `SPDI` / `SIDP` 成对正确率 (各 60 对) | `0.0%` / `0.0%` | `35.0%` / `76.7%` | **`100.0%` / `100.0%`** |
+| 反事实 4 模态对照 (`full` → `shuffle` / `text` / `img`) | `0%` → `0%` / `0%` / `0%` | `35%` → `11.7%` / `0%` / `0%` | **`100%` → `15.0%` / `0%` / `0%`** |
+| `degraded_neutral` 漏拒 FAR / `clear_misleading` 误拒 FRR | `7.5%` / `59.0%` | `30.0%` / `17.5%` | **`2.5%` / `0.0%`** |
+| 低质量拒识后仍编造数值（80 题退化样本） | `58 / 80` | `7 / 80` | **`0 / 80`** |
+
+### 3.4 已知边界与后续计划（A / C / F 与外部真实数据仍为 `Pending`）
+- **合成域与字体边界**：当前云端 v2 评测为 Linux 单一开源字体下的合成医疗文档，尚未引入真实医院拍摄样本与外部 DocVQA / ChartQA 遗忘对照。
+- **完整历史与审计文档**：Run-1/Run-2 原始审计见 [docs/reports/CREDIBILITY_AND_RETEST_AUDIT.md](docs/reports/CREDIBILITY_AND_RETEST_AUDIT.md)；v2 审计与三方对照见 [docs/reports/V2_UNIFIED_EVAL_REPORT.md](docs/reports/V2_UNIFIED_EVAL_REPORT.md)；魔搭复现指南见 [docs/MODELSCOPE_RUNBOOK.md](docs/MODELSCOPE_RUNBOOK.md)。
 
 ---
 
